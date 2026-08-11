@@ -1,0 +1,13 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/GameScene_JumpingJoe.unity
+    guid: d23abca4d9e1549f9a574aabcff48bcd
+  m_configObjects:
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 8ed1faac1c2b9495c99be9ea5acf578a,
+      type: 3}

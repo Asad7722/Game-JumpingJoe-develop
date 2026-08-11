@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!78 &1
+TagManager:
+  serializedVersion: 2
+  tags:
+  - diamond
+  - spikes
+  - eye
+  - floater
+  - border
+  - destroyer
+  - brick
+  - crusher
+  - crusher blocks
+  - bomb_pickup
+  - helmet_pickup
+  - magnet_pickup
+  - diamond_rush_pickup
+  - dragon
+  - bat
+  - cannonball
+  - cannon
+  - volcano
+  - hat_pickup
+  layers:
+  - Default
+  - TransparentFX
+  - Ignore Raycast
+  - 
+  - Water
+  - UI
+  - 
+  - 
+  - Particles
+  - 
+  - 
+  - Screenshot
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  m_SortingLayers:
+  - name: Default
+    uniqueID: 0
+    locked: 0
+  - name: Partilce UI
+    uniqueID: 762266123
+    locked: 0

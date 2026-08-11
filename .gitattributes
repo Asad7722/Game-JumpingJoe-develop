@@ -1,0 +1,33 @@
+# Store every file byte-for-byte. Unity writes its own line endings into YAML
+# assets (.unity/.prefab/.asset/.anim/.controller) and meta files; letting Git
+# normalize them causes spurious diffs and merge conflicts.
+* -text
+
+# Explicit binary markers so Git never tries to diff or merge these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.psd binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.aif binary
+*.mp4 binary
+*.mov binary
+*.fbx binary
+*.obj binary
+*.blend binary
+*.ttf binary
+*.otf binary
+*.dll binary
+*.so binary
+*.a binary
+*.aar binary
+*.jar binary
+*.zip binary
+*.unitypackage binary
+*.bytes binary
