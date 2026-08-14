@@ -26,7 +26,11 @@ namespace Games.JumpingJoe
         public GameObject upgradeMark;
         public bool fromPlayButton;
         public GameObject tutorialsScreens;
-        private bool inputReceiver;
+
+        [Tooltip("Off disables the how-to-play tutorial carousel. The in-run control instruction " +
+                 "overlay is separate and stays active either way.")]
+        public bool tutorialScreensEnabled;
+        public bool inputReceiver;
 
         void Awake()
         {
@@ -87,8 +91,13 @@ namespace Games.JumpingJoe
 
         public void showTutorials()
         {
-            fromPlayButton = false;
             GameMenuController.playClickSound();
+            if (!tutorialScreensEnabled)
+            {
+                return;
+            }
+
+            fromPlayButton = false;
             tutorialsScreens.gameObject.SetActive(true);
         }
 

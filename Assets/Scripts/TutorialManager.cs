@@ -20,6 +20,18 @@ public class TutorialManager : MonoBehaviour
     public CanvasGroup uiCanvasGroup;
     public static bool isTutorialShown;
 
+    [Tooltip("Off suppresses gameplay tutorial steps. The control-scheme demos listed in " +
+             "ControlHintIds are exempt and always play, so players still see how their " +
+             "chosen input mode works.")]
+    public bool gameplayTutorialsEnabled;
+
+    private static readonly HashSet<string> ControlHintIds = new()
+    {
+        "tap_tutorial",
+        "joystick_tutorial",
+        "swipe_tutorial"
+    };
+
     void Awake()
     {
         if (!i)
@@ -38,6 +50,7 @@ public class TutorialManager : MonoBehaviour
 
     public void ShowTutorialLoop(string tutorialId)
     {
+        if (!gameplayTutorialsEnabled && !ControlHintIds.Contains(tutorialId)) return;
         if (!tutorialSteps.ContainsKey(tutorialId)) return;
         if (isLooping) return;
         isLooping = true;

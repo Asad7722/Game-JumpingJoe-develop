@@ -181,7 +181,13 @@ namespace Games.JumpingJoe
             ObscuredInt finalScore = totalScore;
             TutorialManager.isTutorialShown = false;
             if (!_sdk.SubmitScore(finalScore))
+            {
+                // The scene reload runs InitializeGame again, which only stops at the main menu
+                // when the mode is Undefined. Without this the still-Tournament mode fast-forwards
+                // the menu and drops the player straight into another run.
+                GameModel.gameMode = GameModel.GameMode.Undefined;
                 SceneManager.LoadScene("GameScene_JumpingJoe");
+            }
         }
 
         private void OnDisable()

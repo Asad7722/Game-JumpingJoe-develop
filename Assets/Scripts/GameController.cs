@@ -184,6 +184,21 @@ namespace Games.JumpingJoe
         public Material backgroundObjectsMaterial2;
         public Material backgroundObjectsMaterial3;
         [Header("Config")] public int linesAhead = 6;
+
+        // Floor on the opening difficulty. levels[0..4] are the easy ramp -- no obstacles at all
+        // for the first 20 lines, and no bats/crushers/cannons until well past line 100. A run
+        // must never open below this, so the value is clamped rather than trusted.
+        public const int MIN_START_LEVEL_INDEX = 5;
+
+        [Tooltip("Index into levels[] that a run begins at. Clamped to MIN_START_LEVEL_INDEX (5) " +
+                 "at the low end, so the easy opening ramp can never be selected. The difficulty " +
+                 "still climbs from here and clamps at the last entry.")]
+        public int startLevelIndex = 7;
+
+        // The difficulty this particular run opens at, drawn in InitializeGame. -1 means the draw
+        // has not happened yet, in which case the generator falls back to startLevelIndex.
+        private int runStartLevelIndex = -1;
+
         public Sprite[] diamondSprites;
         public BrickSet[] brickSets;
         public ColorSet[] colorSets;
@@ -288,36 +303,29 @@ namespace Games.JumpingJoe
         {
             yield return null;
             Application.targetFrameRate = 60;
+            AutoRandom.RandomizeSeed();
             AutoRandom.ResetSeed();
-            if (!JsonPrefs.HasKey("Level"))
-            {
-                JsonPrefs.SetInt("Level", 0);
-            }
-            else
-            {
-                if (JsonPrefs.GetInt("Level", 0) == levels.Length - 1)
-                {
-                    JsonPrefs.SetInt("Level", 0);
-                }
-                else
-                {
-                    int currentLevel = JsonPrefs.GetInt("Level", 0);
-                    JsonPrefs.SetInt("Level", currentLevel + 1);
-                }
-            }
+            // The level draw below consumes one value from the stream; rewinding afterwards puts
+            // the generator back at the start of the seed, so line generation is unaffected by it.
+            // A tournament run holds one difficulty for its whole length, drawn fresh each session
+            // from [MIN_START_LEVEL_INDEX, last] so the easy opening ramp can never be selected --
+            // that draw, not startLevelIndex, is what a run off the PLAY button actually uses.
+            // The previous pick is persisted in "Level" only to avoid handing out the same
+            // difficulty twice in a row.
+            int pickedLevel = PickRandomLevelIndex(JsonPrefs.GetInt("Level", -1));
+            AutoRandom.ResetSeed();
+            JsonPrefs.SetInt("Level", pickedLevel);
 
-            randomInt = JsonPrefs.GetInt("Level", 0);
+            randomInt = pickedLevel;
+            // Free play uses the same draw as its opening difficulty and then ramps forward from
+            // there, so neither mode replays the levels in a fixed order.
+            runStartLevelIndex = pickedLevel;
             cameraController = cameraGameObject.GetComponent<CameraController>();
             cameraController.ZoomEnabled = false;
             helmetsCounter.hideAllHudElements();
-            if ((JsonPrefs.GetInt("tutorial", 0) == 1))
-            {
-                startLevel(getLineLevelNumber(currentLevelIndex));
-            }
-            else
-            {
-                startLevel(10000);
-            }
+            // Both branches resolve the opening difficulty through the same path the generator
+            // uses, so startLevelIndex is honoured whether or not the tutorial is finished.
+            startLevel(getLineLevelNumber(0));
 
             lastColorPalette = targetColorPalette = colorSets[currentLevel.colorSetIndex].colors[currentPaletteIndex];
             currentPalette = lastColorPalette.Clone();
@@ -347,6 +355,29 @@ namespace Games.JumpingJoe
             IsInitialized = true;
         }
 
+        // Draws a difficulty uniformly from [MIN_START_LEVEL_INDEX, last], re-rolling once if the
+        // draw repeats the previous session's level. Callers must ResetSeed afterwards: the values
+        // taken here advance the same AutoRandom stream that line generation reads from.
+        private int PickRandomLevelIndex(int previousLevel)
+        {
+            int lowest = MIN_START_LEVEL_INDEX;
+            int highest = levels.Length - 1;
+            if (highest <= lowest)
+            {
+                return Mathf.Clamp(lowest, 0, highest < 0 ? 0 : highest);
+            }
+
+            // Range remaps rather than truncating, so the upper bound is reachable -- clamp it back
+            // into the array instead of relying on exclusive-max behaviour.
+            int picked = Mathf.Clamp(AutoRandom.Range(lowest, highest + 1), lowest, highest);
+            if (picked == previousLevel)
+            {
+                picked = Mathf.Clamp(AutoRandom.Range(lowest, highest + 1), lowest, highest);
+            }
+
+            return picked;
+        }
+
         private void fastForwardMenu()
         {
             Vector3 target = squareGameObject.transform.position + Vector3.up * 5;
@@ -355,12 +386,18 @@ namespace Games.JumpingJoe
             menuController.gameObject.SetActive(false);
         }
 
+        private void OnValidate()
+        {
+            // Reflect the clamp in the Inspector so a value below the floor doesn't look accepted.
+            if (startLevelIndex < MIN_START_LEVEL_INDEX)
+            {
+                startLevelIndex = MIN_START_LEVEL_INDEX;
+            }
+        }
+
         private void startLevel(int levelIndex)
         {
-            if (levelIndex >= levels.Length)
-            {
-                levelIndex = 0;
-            }
+            levelIndex = Mathf.Clamp(levelIndex, 0, levels.Length - 1);
 
             currentLevelIndex = levelIndex;
             currentLevel = levels[levelIndex];
@@ -533,7 +570,6 @@ namespace Games.JumpingJoe
         public void moveLeft()
         {
             if (!InputController.i.isInputReceiver) return;
-            if (Input.touchCount == 0) return;
 
             TutorialManager.i.StopTutorialLoop();
             if (square.canMove())
@@ -560,7 +596,6 @@ namespace Games.JumpingJoe
         public void moveRight()
         {
             if (!InputController.i.isInputReceiver) return;
-            if (Input.touchCount == 0) return;
 
             TutorialManager.i.StopTutorialLoop();
             if (square.canMove())
@@ -1242,16 +1277,22 @@ namespace Games.JumpingJoe
         {
             if (GameModel.isTournamentGame())
             {
-                return randomInt;
+                // Floored here as well, so a value persisted by an older build (which rotated
+                // from 0) cannot open a run on the easy ramp.
+                return Mathf.Clamp(randomInt, MIN_START_LEVEL_INDEX, levels.Length - 1);
             }
 
+            // Walk forward from this run's drawn difficulty rather than 0, consuming the durations
+            // of the entries actually being played, so a run opens at the level it drew and still
+            // ramps from there. Falls back to startLevelIndex if the draw has not run yet.
+            int openingLevel = runStartLevelIndex < 0 ? startLevelIndex : runStartLevelIndex;
+            int level = Mathf.Clamp(openingLevel, MIN_START_LEVEL_INDEX, levels.Length - 1);
             int levelEndLineNumber = 0;
-            int level = 0;
             do
             {
                 levelEndLineNumber += levels[level].duration;
                 level++;
-            } while (levelEndLineNumber <= lineNumber);
+            } while (levelEndLineNumber <= lineNumber && level < levels.Length);
 
             return level - 1;
         }
