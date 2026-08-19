@@ -327,6 +327,12 @@ namespace Games.JumpingJoe
             // uses, so startLevelIndex is honoured whether or not the tutorial is finished.
             startLevel(getLineLevelNumber(0));
 
+            // Without this the opening palette was always index 0, so every run of a given level
+            // started on the same tile colours and walked the set in the same order. Rewound after
+            // the draw for the same reason the difficulty pick above is: line generation should
+            // start at the head of the seed regardless of what the opening palette consumed.
+            currentPaletteIndex = pickRandomPaletteIndex(currentLevel.colorSetIndex, -1);
+            AutoRandom.ResetSeed();
             lastColorPalette = targetColorPalette = colorSets[currentLevel.colorSetIndex].colors[currentPaletteIndex];
             currentPalette = lastColorPalette.Clone();
             updateMaterialsColors();
@@ -721,20 +727,36 @@ namespace Games.JumpingJoe
             {
                 currentColorLine = 0;
                 lastColorPalette = targetColorPalette;
-                if (isNewLevel)
-                {
-                    currentPaletteIndex = 0;
-                }
-                else
-                {
-                    currentPaletteIndex++;
-                }
-
-                if (currentPaletteIndex > colorSets[currentLevel.colorSetIndex].colors.Length - 1)
-                    currentPaletteIndex = 0;
+                // A new level swaps to a different colour set, so the previous index means nothing
+                // there and any palette is a fresh one. Within a set, avoid repeating the palette
+                // we are already showing, otherwise the cross-fade would be invisible.
+                currentPaletteIndex = pickRandomPaletteIndex(currentLevel.colorSetIndex,
+                    isNewLevel ? -1 : currentPaletteIndex);
                 targetColorPalette = colorSets[currentLevel.colorSetIndex].colors[currentPaletteIndex];
                 colorTimer = 0;
             }
+        }
+
+        // Drawn from AutoRandom so the colour progression belongs to the run's seed: the same seed
+        // replays the same colours, and a seeded (tournament) run shows every player the same
+        // palette at the same line.
+        private int pickRandomPaletteIndex(int colorSetIndex, int excludedIndex)
+        {
+            ColorPalette[] palettes = colorSets[colorSetIndex].colors;
+            if (palettes.Length <= 1)
+            {
+                return 0;
+            }
+
+            // AutoRandom.Range remaps through a float lerp, so the upper bound can land exactly on
+            // Length; clamp rather than trust it to be exclusive.
+            int picked = Mathf.Clamp(AutoRandom.Range(0, palettes.Length), 0, palettes.Length - 1);
+            if (picked == excludedIndex)
+            {
+                picked = (picked + 1) % palettes.Length;
+            }
+
+            return picked;
         }
 
         private void addNewLine(int lineNumber)
