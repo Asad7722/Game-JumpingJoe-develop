@@ -331,7 +331,7 @@ namespace Games.JumpingJoe
             // started on the same tile colours and walked the set in the same order. Rewound after
             // the draw for the same reason the difficulty pick above is: line generation should
             // start at the head of the seed regardless of what the opening palette consumed.
-            currentPaletteIndex = pickRandomPaletteIndex(currentLevel.colorSetIndex, -1);
+            currentPaletteIndex = PickRandomPaletteIndex(currentLevel.colorSetIndex, -1);
             AutoRandom.ResetSeed();
             lastColorPalette = targetColorPalette = colorSets[currentLevel.colorSetIndex].colors[currentPaletteIndex];
             currentPalette = lastColorPalette.Clone();
@@ -730,7 +730,7 @@ namespace Games.JumpingJoe
                 // A new level swaps to a different colour set, so the previous index means nothing
                 // there and any palette is a fresh one. Within a set, avoid repeating the palette
                 // we are already showing, otherwise the cross-fade would be invisible.
-                currentPaletteIndex = pickRandomPaletteIndex(currentLevel.colorSetIndex,
+                currentPaletteIndex = PickRandomPaletteIndex(currentLevel.colorSetIndex,
                     isNewLevel ? -1 : currentPaletteIndex);
                 targetColorPalette = colorSets[currentLevel.colorSetIndex].colors[currentPaletteIndex];
                 colorTimer = 0;
@@ -740,7 +740,7 @@ namespace Games.JumpingJoe
         // Drawn from AutoRandom so the colour progression belongs to the run's seed: the same seed
         // replays the same colours, and a seeded (tournament) run shows every player the same
         // palette at the same line.
-        private int pickRandomPaletteIndex(int colorSetIndex, int excludedIndex)
+        private int PickRandomPaletteIndex(int colorSetIndex, int excludedIndex)
         {
             ColorPalette[] palettes = colorSets[colorSetIndex].colors;
             if (palettes.Length <= 1)
@@ -2138,4 +2138,4 @@ namespace Games.JumpingJoe
             updateMaterialsColors();
         }
     }
-}
+}
