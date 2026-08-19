@@ -541,6 +541,9 @@ namespace Games.JumpingJoe
                 (byte)(currentPalette.backgroundObjects.g + greenDiff * 0.66f),
                 (byte)(currentPalette.backgroundObjects.b + blueDiff * 0.66f),
                 (byte)(currentPalette.backgroundObjects.a));
+            // Must run after the shared materials are written: the mesh tints are derived from
+            // those colours, so re-applying them earlier would shade against the previous frame.
+            updateTintedMeshRenderers();
         }
 
         private void updateInstructionsColor()
@@ -746,6 +749,29 @@ namespace Games.JumpingJoe
         // improves readability.
         [Header("Colours")] public float minPaletteContrast = 0.15f;
 
+        // Everything in the foreground shares Foreground.mat, so without these two the platforms,
+        // the hazards riding on them and the hazards drifting past them all arrive in one flat
+        // colour. Both are multiplied into the renderer rather than written to the material, which
+        // keeps them per-instance and leaves them following the palette cross-fade instead of
+        // pinning objects to a fixed colour some palettes would clash with. A multiply can only
+        // darken, so both work by pulling shades out of the palette colour rather than replacing it.
+
+        // Applied to everything that moves under its own power, so a hazard drifting into the
+        // player's path never reads as another static platform.
+        public Color movingObstacleTint = new Color(1f, 0.62f, 0.55f, 1f);
+
+        // How far individual platforms may drift from the palette colour, as a fraction. Each one
+        // is shaded by a fixed amount derived from its position, so neighbouring platforms differ
+        // from each other without any single one straying far enough to lose contrast against the
+        // background the palette filter above already guarantees.
+        [Range(0f, 0.6f)] public float platformShadeVariation = 0.22f;
+
+        // The side walls are scenery, not something the player lands on, so they sit further back
+        // than the platforms do. Cooler and darker rather than warmer, to push them away from the
+        // movingObstacleTint above -- the two must not converge or a wall segment starts reading
+        // like an approaching hazard.
+        public Color sideWallTint = new Color(0.7f, 0.76f, 0.85f, 1f);
+
         // Drawn from AutoRandom so the colour progression belongs to the run's seed: the same seed
         // replays the same colours, and a seeded (tournament) run shows every player the same
         // palette at the same line. Exactly one value is consumed from the stream no matter how
@@ -820,6 +846,118 @@ namespace Games.JumpingJoe
         private float getPerceivedBrightness(Color32 color)
         {
             return (0.299f * color.r + 0.587f * color.g + 0.114f * color.b) / 255f;
+        }
+
+        // A MeshRenderer has no per-instance colour the way a SpriteRenderer does, so the only way
+        // to shade one without cloning its material is a property block -- and a property block
+        // overrides the shared material outright, which would freeze the renderer at whatever
+        // colour the palette happened to be on when it spawned. Keeping the renderer and its tint
+        // here lets updateMaterialsColors() re-apply the block every time the palette moves, so
+        // these follow the cross-fade exactly like the sprites do.
+        private class TintedMeshRenderer
+        {
+            public Renderer renderer;
+            public Material baseMaterial;
+            public Color tint;
+        }
+
+        private readonly List<TintedMeshRenderer> tintedMeshRenderers = new List<TintedMeshRenderer>();
+        private MaterialPropertyBlock tintPropertyBlock;
+
+        // Only the renderers the palette actually drives are tinted. The prefabs also carry shadow
+        // and detail sprites on their own materials, and shading those alongside the body would
+        // just muddy the silhouette.
+        private void tintForegroundRenderers(GameObject target, Color tint)
+        {
+            // Inactive renderers included: several obstacle prefabs keep their destroyed or opened
+            // halves disabled until they explode, and those have to match when they appear.
+            // Renderer rather than SpriteRenderer because the borders are built entirely from
+            // MeshRenderers and the crusher blocks mix both, so looking only for sprites silently
+            // skipped them.
+            foreach (Renderer renderer in target.GetComponentsInChildren<Renderer>(true))
+            {
+                Material material = renderer.sharedMaterial;
+                if (material != foregroundMaterial && material != maskedForegroundMaterial &&
+                    material != foregroundAccentMaterial)
+                {
+                    continue;
+                }
+
+                if (renderer is SpriteRenderer spriteRenderer)
+                {
+                    // Multiplied into whatever the prefab already carries so per-sprite shading the
+                    // artist baked in survives. Sprites/Default multiplies this into _Color, so the
+                    // palette keeps driving the base colour underneath.
+                    spriteRenderer.color *= tint;
+                    continue;
+                }
+
+                TintedMeshRenderer tinted = new TintedMeshRenderer
+                {
+                    renderer = renderer,
+                    baseMaterial = material,
+                    tint = tint
+                };
+                tintedMeshRenderers.Add(tinted);
+                applyMeshTint(tinted);
+            }
+        }
+
+        private void applyMeshTint(TintedMeshRenderer tinted)
+        {
+            if (tintPropertyBlock == null)
+            {
+                tintPropertyBlock = new MaterialPropertyBlock();
+            }
+
+            tinted.renderer.GetPropertyBlock(tintPropertyBlock);
+            tintPropertyBlock.SetColor("_Color", tinted.baseMaterial.color * tinted.tint);
+            tinted.renderer.SetPropertyBlock(tintPropertyBlock);
+        }
+
+        // Called on every palette update. Destroyed renderers are dropped here rather than tracked
+        // by the objects themselves -- lines are culled behind the camera constantly, and asking
+        // each one to unregister would mean touching every obstacle prefab.
+        private void updateTintedMeshRenderers()
+        {
+            for (int i = tintedMeshRenderers.Count - 1; i >= 0; i--)
+            {
+                if (tintedMeshRenderers[i].renderer == null)
+                {
+                    tintedMeshRenderers.RemoveAt(i);
+                    continue;
+                }
+
+                applyMeshTint(tintedMeshRenderers[i]);
+            }
+        }
+
+        public void tintMovingObstacle(GameObject obstacle)
+        {
+            tintForegroundRenderers(obstacle, movingObstacleTint);
+        }
+
+        // The walls run the full height of the screen behind everything the player interacts with,
+        // so they get one flat shade rather than the per-instance variation the platforms use --
+        // varying them segment by segment would band the wall into visible stripes as it scrolls.
+        private void tintSideWall(GameObject wall)
+        {
+            tintForegroundRenderers(wall, sideWallTint);
+        }
+
+        // Derived from the platform's own position rather than drawn from AutoRandom, so the shading
+        // costs the generator no random values at all: the layout for a given seed is byte for byte
+        // what it would be without any of this, and a platform keeps its shade if the line is ever
+        // rebuilt. Deliberately not tied to the run seed -- this is texture, not something that
+        // should differ between two players racing the same tournament layout.
+        private void tintPlatform(GameObject platform, int lineNumber, int brickPosition)
+        {
+            uint hash = (uint)(lineNumber * 73856093) ^ (uint)(brickPosition * 19349663);
+            hash ^= hash << 13;
+            hash ^= hash >> 17;
+            hash ^= hash << 5;
+            float shade = 1f - platformShadeVariation * (hash % 1000) / 999f;
+            tintForegroundRenderers(platform, new Color(shade, shade, shade, 1f));
         }
 
         private void addNewLine(int lineNumber)
@@ -1175,6 +1313,7 @@ namespace Games.JumpingJoe
                     brick = (GameObject)Instantiate(brickPrefab,
                         new Vector3(startX + x * 6, lineY, brickPrefab.transform.position.z), Quaternion.identity);
                     brick.transform.parent = gameObject.transform;
+                    tintPlatform(brick, lineNumber, x);
                 }
 
                 if (line[x] == GameModel.BRICK_SPIKE)
@@ -1191,6 +1330,7 @@ namespace Games.JumpingJoe
                         Quaternion.identity);
                     movingSpike.GetComponent<MovingSpikes>().setLineNumber(lineNumber);
                     movingSpike.transform.parent = gameObject.transform;
+                    tintMovingObstacle(movingSpike);
                 }
             }
 
@@ -1200,10 +1340,14 @@ namespace Games.JumpingJoe
                 .borders[AutoRandom.Range(0, borderSets[lineLevel.borderSetIndex].borders.Length)];
             float borderLeftX = Mathf.Max(-23.6f, startX - 20 + firstBrick * 6);
             float borderRightX = Mathf.Min(24.2f, startX + 20 + lastBrick * 6);
-            ((GameObject)Instantiate(border_left, new Vector3(borderLeftX, lineY, border_left.transform.position.z),
-                Quaternion.identity)).transform.parent = gameObject.transform;
-            ((GameObject)Instantiate(border_right, new Vector3(borderRightX, lineY, border_right.transform.position.z),
-                Quaternion.identity)).transform.parent = gameObject.transform;
+            GameObject leftWall = (GameObject)Instantiate(border_left,
+                new Vector3(borderLeftX, lineY, border_left.transform.position.z), Quaternion.identity);
+            leftWall.transform.parent = gameObject.transform;
+            tintSideWall(leftWall);
+            GameObject rightWall = (GameObject)Instantiate(border_right,
+                new Vector3(borderRightX, lineY, border_right.transform.position.z), Quaternion.identity);
+            rightWall.transform.parent = gameObject.transform;
+            tintSideWall(rightWall);
             bool isNarrowPassage = firstBrick == lastBrick;
             if (lineNumber > NoOfSafeTilesNumberAtStart)
             {
@@ -1214,6 +1358,7 @@ namespace Games.JumpingJoe
                     GameObject floater = (GameObject)Instantiate(prefab,
                         new Vector3(floaterX, lineY + 1.5f, prefab.transform.position.z), Quaternion.identity);
                     floater.transform.parent = gameObject.transform;
+                    tintMovingObstacle(floater);
                 }
                 else if (lineNumber > 1 && rollBatChance(lineLevelNumber, isNarrowPassage))
                 {
@@ -1225,6 +1370,7 @@ namespace Games.JumpingJoe
                             new Vector3(x, lineY - .5f, lineLevel.batPrefab.transform.position.z), Quaternion.identity);
                         floater.transform.parent = gameObject.transform;
                         Bat bat = floater.GetComponent<Bat>();
+                        tintMovingObstacle(floater);
                         bat.setRangeX(((startX + lastBrick * 6f) - (startX + firstBrick * 6f)) / 2f + 2f, t + .3f * i);
                     }
                 }
@@ -1235,6 +1381,7 @@ namespace Games.JumpingJoe
                         Quaternion.identity);
                     crusherBlock.transform.parent = gameObject.transform;
                     crusherBlock.GetComponent<CrusherBlock>().setBorders(borderLeftX, borderRightX);
+                    tintMovingObstacle(crusherBlock);
                 }
                 else if (lineNumber > 1 && rollCannonChance(lineLevelNumber, isNarrowPassage))
                 {

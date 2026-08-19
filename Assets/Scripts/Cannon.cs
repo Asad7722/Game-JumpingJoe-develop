@@ -58,6 +58,9 @@ namespace Games.JumpingJoe
                     cannonBallPrefab.transform.position.z);
                 GameObject cannonball = (GameObject)Instantiate(cannonBallPrefab, startPosition, Quaternion.identity);
                 cannonball.transform.parent = GameController.i.transform;
+                // The cannon is bolted to the wall, but the ball it fires is a mover and has to
+                // read as one.
+                GameController.i.tintMovingObstacle(cannonball);
                 cannonball.GetComponent<CannonBall>().setDirection(direction);
             }
         }
